@@ -608,6 +608,18 @@ def linha_evolucao(series, altura=340, rotulos_em=None, faixa_y=(0, 5.3)):
     return ajustar(fig, altura=altura)
 
 
+def indicador_principal(df: pd.DataFrame):
+    """(coluna contínua, coluna de faixa, rótulo, chave do resumo): CPC; Conceito Enade se a edição ainda não tem CPC."""
+    if df["cpc_continuo"].notna().any():
+        return "cpc_continuo", "cpc_faixa", "CPC", "cpc"
+    return "enade_continuo", "enade_faixa", "Conceito Enade", "enade"
+
+
+def aviso_sem_cpc(df: pd.DataFrame):
+    if len(df) and df["cpc_continuo"].isna().all():
+        st.caption("O INEP ainda não publicou o CPC desta edição; os gráficos abaixo usam o Conceito Enade contínuo.")
+
+
 # ================================================================ páginas
 def pagina_nacional():
     topo = st.empty()
@@ -647,26 +659,28 @@ def pagina_nacional():
                           marker_cornerradius=6)
         mostrar(ajustar(fig, altura=262))
 
+    col_v, _, rot_ind, _ = indicador_principal(base)
+    aviso_sem_cpc(base)
     c1, c2 = st.columns([2, 3], gap="medium")
     with c1, card("nac_cat"):
-        secao("Perfil institucional", "CPC médio por categoria")
+        secao("Perfil institucional", f"{rot_ind} médio por categoria")
         cat = base.dropna(subset=["cat_administrativa"])
         if cat.empty:
             st.info("A planilha deste ano não informa a categoria administrativa.")
         else:
-            g = cat.groupby("cat_administrativa", as_index=False).agg(cpc=("cpc_continuo", "mean"), n=("area", "size")).sort_values("cpc")
-            fig = px.bar(g, y="cat_administrativa", x="cpc", orientation="h", custom_data=["n"], text=g["cpc"].map(br),
-                         labels={"cat_administrativa": "", "cpc": ""})
+            g = cat.groupby("cat_administrativa", as_index=False).agg(v=(col_v, "mean"), n=("area", "size")).sort_values("v")
+            fig = px.bar(g, y="cat_administrativa", x="v", orientation="h", custom_data=["n"], text=g["v"].map(br),
+                         labels={"cat_administrativa": "", "v": ""})
             fig.update_traces(marker_color=COR_CURSO, marker_cornerradius=6, textposition="outside", textfont=dict(color=TINTA),
-                              hovertemplate="%{y}<br>CPC médio: <b>%{x:.2f}</b><br>%{customdata[0]} cursos<extra></extra>")
+                              hovertemplate="%{y}<br>" + rot_ind + " médio: <b>%{x:.2f}</b><br>%{customdata[0]} cursos<extra></extra>")
             fig.update_xaxes(range=[0, 5], showticklabels=False)
             mostrar(ajustar(fig, altura=320, legenda=False))
     with c2, card("nac_uf"):
-        secao("Geografia", "CPC médio por UF", "Ordenado do maior para o menor")
-        uf = base.groupby("uf", as_index=False).agg(cpc=("cpc_continuo", "mean"), n=("area", "size")).sort_values("cpc", ascending=False)
-        fig = px.bar(uf, x="uf", y="cpc", custom_data=["n"], labels={"uf": "", "cpc": ""})
+        secao("Geografia", f"{rot_ind} médio por UF", "Ordenado do maior para o menor")
+        uf = base.groupby("uf", as_index=False).agg(v=(col_v, "mean"), n=("area", "size")).sort_values("v", ascending=False)
+        fig = px.bar(uf, x="uf", y="v", custom_data=["n"], labels={"uf": "", "v": ""})
         fig.update_traces(marker_color=COR_CURSO, marker_cornerradius=5,
-                          hovertemplate="%{x}<br>CPC médio: <b>%{y:.2f}</b><br>%{customdata[0]} cursos<extra></extra>")
+                          hovertemplate="%{x}<br>" + rot_ind + " médio: <b>%{y:.2f}</b><br>%{customdata[0]} cursos<extra></extra>")
         mostrar(ajustar(fig, altura=320, legenda=False))
 
     bloco("Evolução histórica", f"{titulo(area)} em todas as edições")
@@ -840,7 +854,14 @@ def pagina_cursos_ies():
     rot = {r.curso_chave: titulo(r.area).replace("Tecnologia em ", "Tec. em ") + (f" · {r.municipio.title()}" if varios_mun else "")
            + (" (EaD)" if "dist" in str(r.modalidade).lower() else "") for r in recentes.itertuples()}
 
-    sel = recentes if ed == "atual" else dados[dados["ano"] == ed]
+    if ed == "atual":
+        # Pula as edições em que o INEP ainda não publicou o indicador (o CPC sai depois do Conceito Enade).
+        publicados = CPC.groupby("ano")[col_c].count()
+        anos_ok = set(publicados[publicados > 0].index)
+        com_ind = dados[dados["ano"].isin(anos_ok)].sort_values("ano").groupby("curso_chave").tail(1)
+        sel = pd.concat([com_ind, recentes[~recentes["curso_chave"].isin(com_ind["curso_chave"])]])
+    else:
+        sel = dados[dados["ano"] == ed]
     sel = sel.assign(curso=sel["curso_chave"].map(rot))
     ref = CPC.groupby(["area", "ano"])[[col_c]].mean().rename(columns={col_c: "ref"})
     sel = sel.join(ref, on=["area", "ano"])
@@ -967,26 +988,28 @@ def pagina_estado():
         secao("Distribuição", "Faixas do CPC", f"{uf} × Brasil")
         mostrar(distribuicao_faixas({uf: uf_ano["cpc_faixa"], "Brasil": br_ano["cpc_faixa"]}))
 
-    bloco(f"Ranking em {uf}", f"{titulo(area)} · {ano} · ordenado pelo CPC contínuo")
+    col_v, col_fx, rot_ind, k = indicador_principal(br_ano)
+    bloco(f"Ranking em {uf}", f"{titulo(area)} · {ano} · ordenado pelo {rot_ind} contínuo")
     with card("uf_rank"):
+        aviso_sem_cpc(br_ano)
         ies_opts = ["(nenhuma)"] + sorted(uf_ano["ies_label"].unique())
         padrao = uf_ano.loc[uf_ano["ies_id"] == UNILAVRAS, "ies_label"]
         c1, _ = st.columns([2, 3])
         destaque = c1.selectbox("Destacar instituição", ies_opts, index=idx(ies_opts, padrao.iloc[0] if len(padrao) else "(nenhuma)"))
-        rk = uf_ano.dropna(subset=["cpc_continuo"]).sort_values("cpc_continuo")
+        rk = uf_ano.dropna(subset=[col_v]).sort_values(col_v)
         rk = rk.assign(nome=rk["ies_sigla_atual"].fillna(rk["ies_nome_atual"]).astype(str).str.slice(0, 38) + " · " + rk["municipio"].str.title())
         cores = ([COR_CURSO if l == destaque else COR_NEUTRA for l in rk["ies_label"]] if destaque != "(nenhuma)"
-                 else [COR_FAIXA[f] for f in rk["cpc_faixa"]])
+                 else [COR_FAIXA[f] for f in rk[col_fx]])
         fig = go.Figure(go.Bar(
-            y=rk["nome"], x=rk["cpc_continuo"], orientation="h", marker=dict(color=cores, cornerradius=5),
-            text=rk["cpc_faixa"], textposition="outside", textfont=dict(color=TINTA_2, size=11),
-            customdata=rk[["ies_nome_atual", "cpc_faixa", "enade_continuo", "enade_faixa"]].values,
-            hovertemplate="<b>%{customdata[0]}</b><br>CPC contínuo: %{x:.3f} (faixa %{customdata[1]})"
+            y=rk["nome"], x=rk[col_v], orientation="h", marker=dict(color=cores, cornerradius=5),
+            text=rk[col_fx], textposition="outside", textfont=dict(color=TINTA_2, size=11),
+            customdata=rk[["ies_nome_atual", "cpc_faixa", "enade_continuo", "enade_faixa", "cpc_continuo"]].values,
+            hovertemplate="<b>%{customdata[0]}</b><br>CPC contínuo: %{customdata[4]:.3f} (faixa %{customdata[1]})"
                           "<br>Enade contínuo: %{customdata[2]:.3f} (faixa %{customdata[3]})<extra></extra>",
         ))
-        fig.add_vline(x=rb["cpc"], line=dict(color=COR_BR, dash="dot", width=2), annotation_text=f"Brasil {br(rb['cpc'])}",
+        fig.add_vline(x=rb[k], line=dict(color=COR_BR, dash="dot", width=2), annotation_text=f"Brasil {br(rb[k])}",
                       annotation_position="bottom right", annotation_font=dict(color=TINTA_2))
-        fig.add_vline(x=ru["cpc"], line=dict(color=COR_UF, dash="dot", width=2), annotation_text=f"{uf} {br(ru['cpc'])}",
+        fig.add_vline(x=ru[k], line=dict(color=COR_UF, dash="dot", width=2), annotation_text=f"{uf} {br(ru[k])}",
                       annotation_position="top right", annotation_font=dict(color=TINTA_2))
         fig.update_layout(xaxis=dict(range=[0, 5.25], side="top"), bargap=0.22)
         fig.update_yaxes(tickfont=dict(color=TINTA, size=12))
@@ -994,11 +1017,11 @@ def pagina_estado():
 
     c1, c2 = st.columns([3, 2], gap="medium")
     with c1, card("uf_cmp"):
-        secao("Contexto nacional", "CPC médio por UF", f"{uf} em destaque")
-        g = br_ano.groupby("uf", as_index=False).agg(cpc=("cpc_continuo", "mean"), enade=("enade_continuo", "mean"), n=("area", "size")).sort_values("cpc", ascending=False)
-        fig = px.bar(g, x="uf", y="cpc", custom_data=["n", "enade"], labels={"uf": "", "cpc": ""})
+        secao("Contexto nacional", f"{rot_ind} médio por UF", f"{uf} em destaque")
+        g = br_ano.groupby("uf", as_index=False).agg(cpc=("cpc_continuo", "mean"), enade=("enade_continuo", "mean"), n=("area", "size")).sort_values(k, ascending=False)
+        fig = px.bar(g, x="uf", y=k, custom_data=["n", "enade", "cpc"], labels={"uf": "", k: ""})
         fig.update_traces(marker_color=[COR_UF if u == uf else COR_NEUTRA for u in g["uf"]], marker_cornerradius=5,
-                          hovertemplate="%{x}<br>CPC médio: <b>%{y:.2f}</b><br>Enade médio: %{customdata[1]:.2f}<br>%{customdata[0]} cursos<extra></extra>")
+                          hovertemplate="%{x}<br>CPC médio: <b>%{customdata[2]:.2f}</b><br>Enade médio: %{customdata[1]:.2f}<br>%{customdata[0]} cursos<extra></extra>")
         mostrar(ajustar(fig, altura=320, legenda=False))
     with c2, card("uf_cat"):
         secao("Perfil", f"Cursos em {uf} por categoria")
@@ -1169,14 +1192,18 @@ def pagina_igc():
 def pagina_sobre():
     topo = st.empty()
     hero(topo, "Metodologia", "Sobre <em>os dados</em>", "De onde vêm os números e como foram tratados.",
-         [f"CPC {int(CPC['ano'].min())}–{int(CPC['ano'].max())}", f"IGC {int(IGC['ano'].min())}–{int(IGC['ano'].max())}", "Fonte: INEP"])
+         [f"Enade {int(CPC['ano'].min())}–{int(CPC['ano'].max())}", f"CPC {int(CPC['ano'].min())}–{int(CPC.dropna(subset=['cpc_continuo'])['ano'].max())}", f"IGC {int(IGC['ano'].min())}–{int(IGC['ano'].max())}", "Fonte: INEP"])
     st.html("<div style='height:18px'></div>")
     c1, c2 = st.columns([3, 2], gap="medium")
     with c1, card("sobre_txt"):
         secao("Tratamento", "Como a base foi montada")
         st.markdown("""
-- **Fontes:** planilhas do INEP de CPC (2010–2023), IGC (2010–2023) e Conceito Enade das licenciaturas e de Medicina (2025),
-  lidas automaticamente das pastas `Resultados CPC`, `Resultados IGC`, `Enade Licenciaturas` e `Enade Medicina` (o ano vem do nome do arquivo).
+- **Fontes:** planilhas do INEP de CPC (2010–2023), Conceito Enade de bacharelados e tecnólogos (2025, ainda sem CPC),
+  IGC (2010–2023) e Conceito Enade das licenciaturas e de Medicina (2025),
+  lidas automaticamente das pastas `Resultados CPC`, `Resultados IGC`, `Enade Licenciaturas` e `Enade Medicina`
+  (o ano é o da coluna "Ano" da planilha ou, se ela não existir, o do nome do arquivo).
+- **Bacharelados e tecnólogos 2025:** há Conceito Enade (contínuo e faixa) e nota bruta geral, mas o INEP ainda não publicou o CPC
+  nem o IDD dessa edição; nesses casos, rankings e médias usam o Conceito Enade.
 - Os nomes de colunas mudam a cada edição; o script `etl/consolidar.py` os padroniza.
 - **Licenciaturas e Medicina (2025):** não há CPC; o Conceito Enade é definido pelo percentual de concluintes com desempenho
   igual ou acima do padrão, usado como indicador contínuo nessas seções. O histórico liga essas avaliações às edições anteriores do Enade regular.

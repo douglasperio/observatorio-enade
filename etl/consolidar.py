@@ -28,7 +28,15 @@ import numpy as np
 import pandas as pd
 
 RAIZ = Path(__file__).resolve().parents[1]
-RESULTADOS = RAIZ.parent / "Resultados"
+
+def _pasta_resultados() -> Path:
+    """Pasta com as planilhas do INEP: ao lado do software ou em "ENADE - GERAL\\Resultados" no OneDrive."""
+    candidatos = [RAIZ.parent / "Resultados"]
+    candidatos += [p / "ENADE - GERAL" / "Resultados" for p in RAIZ.parents]
+    return next((c for c in candidatos if c.is_dir()), candidatos[0])
+
+
+RESULTADOS = _pasta_resultados()
 SAIDA = RAIZ / "dados"
 
 PASTA_CPC = RESULTADOS / "Resultados CPC"
@@ -94,7 +102,7 @@ REGRAS_CPC = [
     ("fg_padronizada", lambda h: h in ("nota padronizada fg", "nota padronizada de formacao geral")),
     ("ce_bruta", lambda h: h in ("nota bruta ce", "media ce conc", "nota bruta de componente especifico")),
     ("ce_padronizada", lambda h: h in ("nota padronizada ce", "nota padronizada de componente especific")),
-    ("geral_bruta", lambda h: h == "nota bruta geral"),
+    ("geral_bruta", lambda h: h == "nota bruta geral" or (h.startswith("nota bruta") and "nota geral" in h)),
     ("enade_faixa_orig", lambda h: h == "conceito enade faixa"),
     ("enade_continuo", lambda h: ("enade" in h and "continu" in h) or h in ("nota enade concluintes", "nota de concluintes")),
     ("idd_bruta", lambda h: h.startswith("nota bruta") and "idd" in h),
@@ -298,19 +306,34 @@ def normalizar_modalidade(s: pd.Series) -> pd.Series:
 # ---------------------------------------------------------------- CPC
 def consolidar_cpc() -> pd.DataFrame:
     partes = []
-    for ano, arq in descobrir(PASTA_CPC).items():
+    por_ano: dict[int, tuple[bool, pd.DataFrame]] = {}
+    for ano_arq, arq in descobrir(PASTA_CPC).items():
+        # Planilha de CPC ou, antes de o CPC sair, só de Conceito Enade (ex.: bacharelados/tecnólogos 2025).
         validas = abas_validas(arq, REGRAS_CPC, {"area", "ies_nome", "cpc_continuo"})
+        so_enade = not validas
+        if so_enade:
+            validas = abas_validas(arq, REGRAS_CPC, {"area", "ies_nome", "enade_continuo"})
         if not validas:
-            print(f"  ! CPC {ano}: nenhuma aba reconhecida em {arq.name}; arquivo ignorado")
+            print(f"  ! CPC {ano_arq}: nenhuma aba reconhecida em {arq.name}; arquivo ignorado")
             continue
         aba, df = max(validas, key=lambda v: len(v[1]))
         df = df[df["ies_nome"].notna() & df["area"].notna()].copy()
+        # Ano da edição: o da coluna "Ano" quando ela existe (o nome do arquivo pode trazer o ano de publicação).
+        anos_col = pd.to_numeric(df["ano"], errors="coerce").dropna().astype(int) if "ano" in df else pd.Series(dtype=int)
+        anos_col = anos_col[anos_col.between(2004, 2100)]
+        ano = int(anos_col.mode().iloc[0]) if len(anos_col) else ano_arq
+        if "ano" in df:
+            df = df[pd.to_numeric(df["ano"], errors="coerce").notna()].copy()  # tira as notas de rodapé
         df["ano"] = ano
         df = df.drop_duplicates()  # a planilha de 2017 traz cada curso duas vezes
         df["arquivo_origem"] = arq.name
-        print(f"CPC {ano}: {len(df):>6} linhas  ← {arq.name} [{aba}]")
-        partes.append(df)
-    cpc = pd.concat(partes, ignore_index=True)
+        tipo = " (só Conceito Enade, sem CPC)" if so_enade else ""
+        if ano in por_ano and (so_enade or por_ano[ano][0]):
+            print(f"  ! {ano}: {arq.name} ignorado; já há outra planilha dessa edição")
+            continue
+        print(f"CPC {ano}: {len(df):>6} linhas  ← {arq.name} [{aba}]{tipo}")
+        por_ano[ano] = (not so_enade, df)
+    cpc = pd.concat([d for _, d in sorted(por_ano.values(), key=lambda v: v[1]["ano"].iat[0])], ignore_index=True)
 
     for c in NUMERICAS_CPC:
         cpc[c] = numero(cpc[c]) if c in cpc else np.nan
@@ -523,7 +546,7 @@ def integrar_notas(cpc: pd.DataFrame):
         base[f"n_{nome}"] = base["participantes"].where(serie.notna(), 0)
         base[f"soma_{nome}"] = (serie * base["participantes"]).fillna(0)
     somas_cpc = base.groupby(["ano", "area", "uf"])[["n_fg", "soma_fg", "n_ce", "soma_ce", "n_ger", "soma_ger"]].sum().reset_index()
-    somas_cpc = somas_cpc[somas_cpc["n_fg"] > 0]
+    somas_cpc = somas_cpc[somas_cpc["n_ger"] > 0]
     somas_cpc["fonte"] = "cpc"
     somas = pd.concat([somas_micro, somas_cpc], ignore_index=True)
     print(f"Somas de notas por área/UF: {len(somas)} linhas ({', '.join(f'{f}: {n}' for f, n in somas['fonte'].value_counts().items())})")

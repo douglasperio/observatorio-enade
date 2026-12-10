@@ -11,7 +11,8 @@ Para atualizar o site, basta enviar as mudanças ao GitHub (a Vercel republica s
 
 ## Seções e páginas (menu lateral)
 
-**ENADE** — Enade regular com CPC (2010–2023)
+**ENADE** — Enade regular com CPC (2010–2023) e Conceito Enade de bacharelados e tecnólogos 2025 (o CPC 2025 ainda não saiu;
+enquanto isso, rankings e médias dessa edição usam o Conceito Enade contínuo)
 - **Panorama nacional** – um curso no Brasil em um ano (ex.: Odontologia 2023).
 - **Curso na IES** – um curso em uma instituição em um ano, com histórico (ex.: Odontologia, Unilavras, 2013).
 - **Evolução do curso** – escolha um curso de uma IES e veja, em todas as edições do Enade, a nota geral (ou Formação Geral / Componente Específico) do curso comparada à média nacional daquele ano (opcionalmente, também à média do estado).
@@ -50,6 +51,10 @@ já resumidos em `dados/notas_microdados.parquet`. Quando o INEP publicar uma no
 3. Dê dois cliques em **Atualizar Dados.bat**. O arquivo baixado pode ser apagado depois.
 
 O arquivo e a aba certa são encontrados automaticamente; não é preciso editar código.
+A pasta `Resultados` é procurada ao lado do software e, se não estiver lá, em `ENADE - GERAL\Resultados` no OneDrive.
+O ano da edição é o da coluna "Ano" da planilha (ex.: `CPC 2026.xlsx` traz o Enade 2025); só sem essa coluna vale o ano do nome.
+Na pasta `Resultados CPC` também pode entrar a planilha só de Conceito Enade, publicada antes do CPC; quando sair o CPC
+da mesma edição, basta salvá-lo na pasta e rodar de novo: ele substitui a planilha só de Conceito Enade.
 Se houver dois arquivos do mesmo ano na mesma pasta, o mais recente é usado (e um aviso aparece).
 
 Requisitos (já instalados nesta máquina): `python -m pip install -r requirements.txt`
