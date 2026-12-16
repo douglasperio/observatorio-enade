@@ -270,7 +270,8 @@ def aplicar_estilo():
         '<div class="brand-s">Enade · CPC · IGC</div></div></div>'
         f'<div class="side-note">Base INEP {int(CPC["ano"].min())}–{int(CPC["ano"].max())}<br>'
         f'{len(CPC):,} cursos avaliados'.replace(",", ".")
-        + (f'<br>Enade {int(NOVO["ano"].max())}: licenciaturas e Medicina' if not NOVO.empty else "") + "</div>"
+        + "".join(f'<br>{PROGRAMAS[pr].removeprefix("ENADE ")}: Enade {int(a)}' for pr, a in NOVO.groupby("programa")["ano"].max().items()
+                  if pr in PROGRAMAS) + "</div>"
     )
 
 
@@ -1199,13 +1200,13 @@ def pagina_sobre():
         secao("Tratamento", "Como a base foi montada")
         st.markdown("""
 - **Fontes:** planilhas do INEP de CPC (2010–2023), Conceito Enade de bacharelados e tecnólogos (2025, ainda sem CPC),
-  IGC (2010–2023) e Conceito Enade das licenciaturas e de Medicina (2025),
+  IGC (2010–2023), Conceito Enade das licenciaturas (2025) e de Medicina (Enamed 2025 e 2026),
   lidas automaticamente das pastas `Resultados CPC`, `Resultados IGC`, `Enade Licenciaturas` e `Enade Medicina`
   (o ano é o da coluna "Ano" da planilha ou, se ela não existir, o do nome do arquivo).
 - **Bacharelados e tecnólogos 2025:** há Conceito Enade (contínuo e faixa) e nota bruta geral, mas o INEP ainda não publicou o CPC
   nem o IDD dessa edição; nesses casos, rankings e médias usam o Conceito Enade.
 - Os nomes de colunas mudam a cada edição; o script `etl/consolidar.py` os padroniza.
-- **Licenciaturas e Medicina (2025):** não há CPC; o Conceito Enade é definido pelo percentual de concluintes com desempenho
+- **Licenciaturas e Medicina (2025 em diante):** não há CPC; o Conceito Enade é definido pelo percentual de concluintes com desempenho
   igual ou acima do padrão, usado como indicador contínuo nessas seções. O histórico liga essas avaliações às edições anteriores do Enade regular.
 - Nomes antigos de áreas (2010–2012) foram padronizados, ex.: "Engenharia (Grupo I) – Engenharia Civil" → "Engenharia Civil".
 - A **faixa do Conceito Enade** é calculada a partir da nota contínua pela regra do INEP
@@ -2043,7 +2044,7 @@ def pagina_evolucao(prog=None):
             for a in anos) + "</div>")
         st.html('<div class="nota">Notas brutas: oficiais das planilhas de CPC quando publicadas; nas demais edições, calculadas a partir dos '
                 'microdados do Enade. Médias nacionais = média de todos os estudantes da área, como nos relatórios do INEP. '
-                'Em 2025 (Licenciaturas e Medicina) o INEP ainda não publicou microdados, por isso não há nota geral nesse ano.</div>')
+                'Nas edições do formato novo (Licenciaturas e Medicina, 2025 em diante) o INEP ainda não publicou microdados, por isso não há nota geral nesses anos.</div>')
     pagina.__name__ = f"evolucao_{chave}"
     return pagina
 

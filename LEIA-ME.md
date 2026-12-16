@@ -24,7 +24,8 @@ enquanto isso, rankings e médias dessa edição usam o Conceito Enade contínuo
 **ENADE Licenciaturas** e **ENADE Medicina** — formato novo (a partir de 2025)
 - As mesmas análises: Panorama nacional, Curso na IES, Evolução do curso, Cursos da IES, Curso no estado, Curso por cidade e Comparar cursos
   (em Curso por cidade, os indicadores são % acima do padrão e taxa de participação; em Evolução do curso, as edições do Enade regular
-  mostram a nota geral e 2025 aparece num painel à parte, pois o INEP ainda não publicou a nota geral desse ano).
+  mostram a nota geral e as edições do formato novo aparecem num painel à parte, pois o INEP ainda não publicou a nota geral delas).
+- Edições disponíveis: Licenciaturas 2025; Medicina (Enamed) 2025 e 2026.
 - Não há CPC. O indicador contínuo é o **% de concluintes com desempenho igual ou acima do padrão**, que define a faixa do Conceito Enade.
 - O histórico de cada curso inclui as faixas que ele teve no Enade regular.
 
